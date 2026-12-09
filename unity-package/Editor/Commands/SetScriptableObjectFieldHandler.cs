@@ -169,7 +169,16 @@ namespace Patina.Editor.Commands
                 ObjectReferenceResolver.EnsureScalar(token, $"Field '{fieldName}'");
                 string strVal = token.Value<string>();
                 if (Enum.TryParse(targetType, strVal, ignoreCase: true, out var enumVal))
+                {
+                    EnumValueValidator.EnsureDefined(
+                        targetType,
+                        enumVal,
+                        "Field",
+                        fieldName,
+                        strVal
+                    );
                     return enumVal;
+                }
                 throw new ArgumentException(
                     $"'{strVal}' is not a valid value for enum type '{targetType.Name}'"
                 );
