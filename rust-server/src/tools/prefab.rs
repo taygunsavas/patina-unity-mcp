@@ -93,9 +93,9 @@ pub struct EditPrefabAssetAction {
     /// Array and list fields accept a JSON array whose elements follow the same rules, e.g. ["A", "B/C"] for a Transform[] field;
     /// [] empties it and a null element clears that slot.
     /// Nested [Serializable] classes and structs take a JSON object: the given keys are written, the others keep their value, and an unknown key fails with the available member names.
-    /// Lists and arrays of structs or classes take a JSON array of objects and are resized to its length; new elements start from the type's C# default.
+    /// Lists and arrays of structs or classes take a JSON array of objects and are resized to its length; new elements start from the element type's constructor defaults (field initializers).
     /// Vector2Int and Vector3Int take integer arrays [x,y] / [x,y,z] or objects {"x":1,"y":2}. [SerializeReference] fields are not supported.
-    /// The shape of plain data matches get_scriptable_object output, so it can be passed back unchanged; object references are not part of that round trip.
+    /// Plain data round-trips with get_scriptable_object output: int/float/bool/string, enums, Vector2/3/4, Vector2Int/3Int, Color, Quaternion, nested [Serializable] classes and structs, and lists or arrays of these (double is written as float). LayerMask, char, Rect, Bounds, other Unity value types and object references are read by get_scriptable_object but not accepted back. A null object reference inside nested data clears that reference.
     /// Enum fields take a member name such as "Center" or the member's underlying integer value, not its declaration index; a value that is not a defined member fails, and [Flags] enums accept combinations of defined bits. A numeric string is rejected; pass the number as JSON.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<serde_json::Value>,
