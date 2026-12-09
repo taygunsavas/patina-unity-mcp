@@ -45,6 +45,24 @@ namespace Patina.Editor.Commands
             return false;
         }
 
+        internal static bool TryResolveField(Type type, string memberName, out FieldInfo field)
+        {
+            PropertyInfo prop = type.GetProperty(
+                memberName,
+                BindingFlags.Public | BindingFlags.Instance
+            );
+            if (prop != null && prop.CanWrite)
+            {
+                field = null;
+                return false;
+            }
+
+            field =
+                type.GetField(memberName, BindingFlags.Public | BindingFlags.Instance)
+                ?? FindSerializedField(type, memberName);
+            return field != null;
+        }
+
         internal static string NotFoundMessage(string memberName, string componentType)
         {
             return $"Property or field '{memberName}' not found on '{componentType}'. "
