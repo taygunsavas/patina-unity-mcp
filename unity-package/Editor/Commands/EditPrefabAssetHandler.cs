@@ -478,7 +478,13 @@ namespace Patina.Editor.Commands
                 ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
                 string strVal = token.Value<string>();
                 if (Enum.TryParse(targetType, strVal, ignoreCase: true, out var enumVal))
+                {
+                    if (!IsDefinedEnumValue(targetType, enumVal))
+                        throw new ArgumentException(
+                            $"Field '{fieldName}': '{strVal}' is not a defined value of enum '{targetType.Name}'. Valid members: {DescribeEnumMembers(targetType)}"
+                        );
                     return enumVal;
+                }
                 throw new ArgumentException(
                     $"'{strVal}' is not a valid value for enum type '{targetType.Name}'"
                 );
@@ -486,6 +492,75 @@ namespace Patina.Editor.Commands
 
             throw new ArgumentException(
                 $"Field '{fieldName}' has unsupported type '{targetType.Name}'"
+            );
+        }
+
+        private static ulong EnumBits(object enumValue)
+        {
+            return Enum.GetUnderlyingType(enumValue.GetType()) == typeof(ulong)
+                ? Convert.ToUInt64(enumValue)
+                : unchecked((ulong)Convert.ToInt64(enumValue));
+        }
+
+        private static bool IsDefinedEnumValue(Type enumType, object enumValue)
+        {
+            if (!enumType.IsDefined(typeof(FlagsAttribute), false))
+                return Enum.IsDefined(enumType, enumValue);
+
+            ulong mask = 0;
+            foreach (object member in Enum.GetValues(enumType))
+                mask |= EnumBits(member);
+            return (EnumBits(enumValue) & ~mask) == 0;
+        }
+
+        private static string DescribeEnumMembers(Type enumType)
+        {
+            var parts = new List<string>();
+            foreach (object member in Enum.GetValues(enumType))
+                parts.Add($"{member}={Enum.Format(enumType, member, "D")}");
+            return string.Join(", ", parts);
+        }
+
+        private static void ValidateNativeEnumValue(
+            SerializedProperty sp,
+            int value,
+            string fieldName
+        )
+        {
+            string[] names = sp.enumNames;
+            int original = sp.intValue;
+            var memberValues = new int[names.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                sp.enumValueIndex = i;
+                memberValues[i] = sp.intValue;
+            }
+            sp.intValue = original;
+
+            if (Array.IndexOf(memberValues, value) >= 0)
+                return;
+
+            bool flagsShaped = true;
+            int mask = 0;
+            foreach (int member in memberValues)
+            {
+                if (member == 0)
+                    continue;
+                if (member < 0 || (member & (member - 1)) != 0 || (mask & member) != 0)
+                {
+                    flagsShaped = false;
+                    break;
+                }
+                mask |= member;
+            }
+            if (flagsShaped && (value & ~mask) == 0 && value >= 0)
+                return;
+
+            var parts = new List<string>();
+            for (int i = 0; i < names.Length; i++)
+                parts.Add($"{names[i]}={memberValues[i]}");
+            throw new ArgumentException(
+                $"Field '{fieldName}': {value} is not a defined enum value. Valid members: {string.Join(", ", parts)}"
             );
         }
 
@@ -533,7 +608,30 @@ namespace Patina.Editor.Commands
                 case SerializedPropertyType.Enum:
                     ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
                     if (token.Type == JTokenType.Integer)
-                        sp.enumValueIndex = token.Value<int>();
+                    {
+                        int enumInt = token.Value<int>();
+                        Type enumType =
+                            expectedType == null
+                                ? null
+                                : Nullable.GetUnderlyingType(expectedType) ?? expectedType;
+                        if (enumType != null && enumType.IsEnum)
+                        {
+                            object boxed = Enum.ToObject(enumType, enumInt);
+                            if (
+                                EnumBits(boxed) != unchecked((ulong)(long)enumInt)
+                                || !IsDefinedEnumValue(enumType, boxed)
+                            )
+                                throw new ArgumentException(
+                                    $"Field '{fieldName}': {enumInt} is not a defined value of enum '{enumType.Name}'. Valid members: {DescribeEnumMembers(enumType)}"
+                                );
+                            sp.intValue = enumInt;
+                        }
+                        else
+                        {
+                            ValidateNativeEnumValue(sp, enumInt, fieldName);
+                            sp.intValue = enumInt;
+                        }
+                    }
                     else
                     {
                         string enumStr = token.Value<string>();
