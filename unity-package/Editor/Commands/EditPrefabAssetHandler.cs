@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -77,7 +78,7 @@ namespace Patina.Editor.Commands
                                     throw new ArgumentException(
                                         "component_type is required for remove_component"
                                     );
-                                Component comp = targetGo.GetComponent(compType);
+                                Component comp = GetComponentByName(targetGo, compType);
                                 if (comp != null)
                                 {
                                     onValidateRunner.Untrack(transformPath, comp.GetType());
@@ -155,7 +156,7 @@ namespace Patina.Editor.Commands
                                 if (value == null)
                                     throw new ArgumentException("value is required for set_field");
 
-                                Component comp = targetGo.GetComponent(compType);
+                                Component comp = GetComponentByName(targetGo, compType);
                                 if (comp == null)
                                     throw new InvalidOperationException(
                                         $"Component '{compType}' not found on path '{transformPath}'"
@@ -163,7 +164,7 @@ namespace Patina.Editor.Commands
 
                                 onValidateRunner.Track(transformPath, comp.GetType());
                                 var so = new SerializedObject(comp);
-                                var sp = so.FindProperty(fieldName);
+                                var sp = FindSerializedProperty(so, fieldName);
                                 if (sp == null)
                                 {
                                     var fieldInfo = FindFieldInHierarchy(comp.GetType(), fieldName);
@@ -209,7 +210,7 @@ namespace Patina.Editor.Commands
                                     else
                                     {
                                         throw new InvalidOperationException(
-                                            $"SerializedProperty or Field '{fieldName}' not found on '{compType}'"
+                                            $"SerializedProperty or Field '{fieldName}' not found on '{comp.GetType().Name}'. Available serialized properties: {ListSerializedProperties(so)}"
                                         );
                                     }
                                 }
@@ -267,6 +268,44 @@ namespace Patina.Editor.Commands
         private static Type FindType(string typeName)
         {
             return AddComponentHandler.FindType(typeName);
+        }
+
+        private static Component GetComponentByName(GameObject go, string typeName)
+        {
+            Type type = FindType(typeName);
+            if (type != null && typeof(Component).IsAssignableFrom(type))
+            {
+                Component found = go.GetComponent(type);
+                if (found != null)
+                    return found;
+            }
+            return go.GetComponent(typeName);
+        }
+
+        private static SerializedProperty FindSerializedProperty(
+            SerializedObject so,
+            string fieldName
+        )
+        {
+            SerializedProperty sp = so.FindProperty(fieldName);
+            if (sp != null || fieldName.Contains('.'))
+                return sp;
+            string unityName = "m_" + char.ToUpperInvariant(fieldName[0]) + fieldName.Substring(1);
+            return so.FindProperty(unityName);
+        }
+
+        private static string ListSerializedProperties(SerializedObject so)
+        {
+            var names = new List<string>();
+            SerializedProperty it = so.GetIterator();
+            bool enterChildren = true;
+            while (it.NextVisible(enterChildren))
+            {
+                enterChildren = false;
+                if (it.propertyPath != "m_Script")
+                    names.Add(it.propertyPath);
+            }
+            return string.Join(", ", names);
         }
 
         private static FieldInfo FindFieldInHierarchy(Type type, string fieldName)
@@ -512,10 +551,60 @@ namespace Patina.Editor.Commands
                             $"Unity rejected the assignment of {resolvedValue.GetType().FullName} to field '{fieldName}', type mismatch"
                         );
                     break;
+                case SerializedPropertyType.ArraySize:
+                    ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
+                    int arraySize = token.Value<int>();
+                    if (arraySize < 0)
+                        throw new ArgumentException(
+                            $"Field '{fieldName}' must be a non-negative integer"
+                        );
+                    sp.intValue = arraySize;
+                    break;
+                case SerializedPropertyType.Generic when sp.isArray:
+                    SetSerializedArray(sp, token, expectedType, context, fieldName);
+                    break;
                 default:
                     throw new NotSupportedException(
                         $"SerializedPropertyType {sp.propertyType} is not supported"
                     );
+            }
+        }
+
+        private static void SetSerializedArray(
+            SerializedProperty sp,
+            JToken token,
+            Type expectedType,
+            ObjectReferenceContext context,
+            string fieldName
+        )
+        {
+            if (token is JValue jv && jv.Type == JTokenType.String)
+            {
+                string s = jv.Value<string>();
+                if (s != null && s.TrimStart().StartsWith("["))
+                {
+                    try
+                    {
+                        token = JArray.Parse(s);
+                    }
+                    catch { }
+                }
+            }
+            if (!(token is JArray items))
+                throw new ArgumentException($"Field '{fieldName}' requires a JSON array value");
+
+            Type elementType = GetElementType(expectedType) ?? typeof(UnityEngine.Object);
+            sp.arraySize = items.Count;
+            for (int i = 0; i < items.Count; i++)
+            {
+                SerializedProperty element = sp.GetArrayElementAtIndex(i);
+                SetSerializedPropertyValue(
+                    element,
+                    items[i],
+                    elementType,
+                    context,
+                    $"{fieldName}[{i}]"
+                );
             }
         }
 
