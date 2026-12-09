@@ -79,7 +79,8 @@ pub struct EditPrefabAssetAction {
     /// "layer", "tag", "isStatic", "name" and "activeSelf" (case-insensitive). The prefab root name follows the asset file name,
     /// so "name" on the root is rejected. For components, C# names such as "localPosition" also resolve to the
     /// serialized property (m_LocalPosition), and an unknown name lists the available serialized properties.
-    /// "<array>.Array.size" sets an array length with an int.
+    /// "<array>.Array.size" sets an array length with a non-negative integer. Arrays of structs or classes cannot be
+    /// set whole: set their members with paths such as "items.Array.data[0].member" on existing indices.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field_name: Option<String>,
     /// Field value (required for set_field). GameObject target: layer → 0-31 or layer name such as "Water",

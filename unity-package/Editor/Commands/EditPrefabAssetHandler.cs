@@ -164,10 +164,16 @@ namespace Patina.Editor.Commands
 
                                 onValidateRunner.Track(transformPath, comp.GetType());
                                 var so = new SerializedObject(comp);
-                                var sp = FindSerializedProperty(so, fieldName);
+                                var sp = so.FindProperty(fieldName);
+                                FieldInfo fieldInfo = null;
                                 if (sp == null)
                                 {
-                                    var fieldInfo = FindFieldInHierarchy(comp.GetType(), fieldName);
+                                    fieldInfo = FindFieldInHierarchy(comp.GetType(), fieldName);
+                                    if (fieldInfo == null)
+                                        sp = FindUnityNamedProperty(so, fieldName);
+                                }
+                                if (sp == null)
+                                {
                                     if (fieldInfo != null)
                                     {
                                         if (
@@ -282,14 +288,13 @@ namespace Patina.Editor.Commands
             return go.GetComponent(typeName);
         }
 
-        private static SerializedProperty FindSerializedProperty(
+        private static SerializedProperty FindUnityNamedProperty(
             SerializedObject so,
             string fieldName
         )
         {
-            SerializedProperty sp = so.FindProperty(fieldName);
-            if (sp != null || fieldName.Contains('.'))
-                return sp;
+            if (fieldName.Contains('.'))
+                return null;
             string unityName = "m_" + char.ToUpperInvariant(fieldName[0]) + fieldName.Substring(1);
             return so.FindProperty(unityName);
         }
@@ -363,16 +368,15 @@ namespace Patina.Editor.Commands
             if (currentType != null)
                 return currentType;
 
+            return ResolvePPtrType(sp) ?? typeof(UnityEngine.Object);
+        }
+
+        private static Type ResolvePPtrType(SerializedProperty sp)
+        {
             string spType = sp.type;
             if (spType != null && spType.StartsWith("PPtr<$") && spType.EndsWith(">"))
-            {
-                string innerTypeName = spType.Substring(6, spType.Length - 7);
-                Type resolved = AddComponentHandler.FindType(innerTypeName);
-                if (resolved != null)
-                    return resolved;
-            }
-
-            return typeof(UnityEngine.Object);
+                return AddComponentHandler.FindType(spType.Substring(6, spType.Length - 7));
+            return null;
         }
 
         private static Type GetElementType(Type collectionType)
@@ -553,12 +557,11 @@ namespace Patina.Editor.Commands
                     break;
                 case SerializedPropertyType.ArraySize:
                     ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
-                    int arraySize = token.Value<int>();
-                    if (arraySize < 0)
+                    if (token.Type != JTokenType.Integer || token.Value<int>() < 0)
                         throw new ArgumentException(
                             $"Field '{fieldName}' must be a non-negative integer"
                         );
-                    sp.intValue = arraySize;
+                    sp.intValue = token.Value<int>();
                     break;
                 case SerializedPropertyType.Generic when sp.isArray:
                     SetSerializedArray(sp, token, expectedType, context, fieldName);
@@ -593,11 +596,24 @@ namespace Patina.Editor.Commands
             if (!(token is JArray items))
                 throw new ArgumentException($"Field '{fieldName}' requires a JSON array value");
 
-            Type elementType = GetElementType(expectedType) ?? typeof(UnityEngine.Object);
+            Type declaredElementType = GetElementType(expectedType);
+            bool deriveElementType =
+                declaredElementType == null || declaredElementType == typeof(UnityEngine.Object);
             sp.arraySize = items.Count;
+            if (items.Count > 0)
+            {
+                SerializedProperty first = sp.GetArrayElementAtIndex(0);
+                if (first.propertyType == SerializedPropertyType.Generic && !first.isArray)
+                    throw new NotSupportedException(
+                        $"Field '{fieldName}' holds structs or classes; set their members with paths like '{fieldName}.Array.data[0].member'"
+                    );
+            }
             for (int i = 0; i < items.Count; i++)
             {
                 SerializedProperty element = sp.GetArrayElementAtIndex(i);
+                Type elementType = deriveElementType
+                    ? ResolvePPtrType(element) ?? typeof(UnityEngine.Object)
+                    : declaredElementType;
                 SetSerializedPropertyValue(
                     element,
                     items[i],
