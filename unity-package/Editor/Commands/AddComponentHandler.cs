@@ -45,6 +45,18 @@ namespace Patina.Editor.Commands
             return result;
         }
 
+        internal static Component GetComponentByName(GameObject go, string typeName)
+        {
+            Type type = FindType(typeName);
+            if (type != null && typeof(Component).IsAssignableFrom(type))
+            {
+                Component found = go.GetComponent(type);
+                if (found != null)
+                    return found;
+            }
+            return go.GetComponent(typeName);
+        }
+
         internal static Type FindType(string typeName)
         {
             if (string.IsNullOrWhiteSpace(typeName)) return null;

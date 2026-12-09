@@ -27,12 +27,17 @@ namespace Patina.Editor.Commands
                 if (go == null)
                     throw new InvalidOperationException($"GameObject '{capturedName}' not found");
 
-                Component comp = go.GetComponent(capturedType);
+                Component comp = AddComponentHandler.GetComponentByName(go, capturedType);
                 if (comp == null)
                     throw new InvalidOperationException($"Component '{capturedType}' not found on '{capturedName}'");
 
+                if (comp is Transform)
+                    throw new InvalidOperationException($"The Transform on '{capturedName}' cannot be removed; delete the GameObject instead");
+
                 string typeName = comp.GetType().Name;
                 Undo.DestroyObjectImmediate(comp);
+                if (comp != null)
+                    throw new InvalidOperationException($"Component '{capturedType}' on '{capturedName}' could not be removed, another component may require it");
                 EditorUtility.SetDirty(go);
 
                 return new JObject

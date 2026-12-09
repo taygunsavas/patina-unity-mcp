@@ -67,7 +67,10 @@ namespace Patina.Editor.Commands
                                     throw new InvalidOperationException(
                                         $"Component type '{compType}' not found"
                                     );
-                                targetGo.AddComponent(type);
+                                if (targetGo.AddComponent(type) == null)
+                                    throw new InvalidOperationException(
+                                        $"Unity rejected adding component '{compType}' at {DescribePath(transformPath)}. Check the Unity console, for example for a conflicting component"
+                                    );
                                 onValidateRunner.Track(transformPath, type);
                                 break;
                             }
@@ -79,11 +82,21 @@ namespace Patina.Editor.Commands
                                         "component_type is required for remove_component"
                                     );
                                 Component comp = GetComponentByName(targetGo, compType);
+                                if (comp == null)
+                                    throw new InvalidOperationException(
+                                        $"Component '{compType}' not found at {DescribePath(transformPath)}"
+                                    );
+                                if (comp is Transform)
+                                    throw new InvalidOperationException(
+                                        $"The Transform at {DescribePath(transformPath)} cannot be removed; use remove_child to remove the GameObject"
+                                    );
+                                Type removedType = comp.GetType();
+                                UnityEngine.Object.DestroyImmediate(comp, true);
                                 if (comp != null)
-                                {
-                                    onValidateRunner.Untrack(transformPath, comp.GetType());
-                                    UnityEngine.Object.DestroyImmediate(comp, true);
-                                }
+                                    throw new InvalidOperationException(
+                                        $"Component '{compType}' at {DescribePath(transformPath)} could not be removed, another component may require it"
+                                    );
+                                onValidateRunner.Untrack(transformPath, removedType);
                                 break;
                             }
                             case "add_child":
@@ -278,14 +291,12 @@ namespace Patina.Editor.Commands
 
         private static Component GetComponentByName(GameObject go, string typeName)
         {
-            Type type = FindType(typeName);
-            if (type != null && typeof(Component).IsAssignableFrom(type))
-            {
-                Component found = go.GetComponent(type);
-                if (found != null)
-                    return found;
-            }
-            return go.GetComponent(typeName);
+            return AddComponentHandler.GetComponentByName(go, typeName);
+        }
+
+        private static string DescribePath(string transformPath)
+        {
+            return string.IsNullOrEmpty(transformPath) ? "root" : $"'{transformPath}'";
         }
 
         private static SerializedProperty FindUnityNamedProperty(
