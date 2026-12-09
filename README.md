@@ -153,6 +153,8 @@ After saving and reimporting, `edit_prefab_asset` runs `OnValidate` by reflectio
 
 **Example: Set a component reference within a prefab.**
 
+`set_field` also writes plain data. A nested `[Serializable]` class or struct takes a JSON object: the given keys are written, the others keep their value, and an unknown key fails with the available member names. Lists and arrays of structs or classes take a JSON array of objects and are resized to its length; new elements start from the C# default of the element type, existing elements are merged. `Vector2Int` and `Vector3Int` take integer arrays (`[x, y]`) or objects (`{"x": 1, "y": 2}`). `[SerializeReference]` fields are not supported. The shape of plain data matches the output of `get_scriptable_object`, so it can be passed back unchanged; object references are not part of that round trip.
+
 To point a serialized field at another component inside the same prefab, pass an `edit_prefab_asset` action with `set_field` and an object reference value. The `transform_path` inside `value` is resolved against the prefab root, not against the action's own `transform_path`:
 
 ```json

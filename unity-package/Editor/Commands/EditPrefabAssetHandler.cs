@@ -181,7 +181,10 @@ namespace Patina.Editor.Commands
                                 FieldInfo fieldInfo = null;
                                 if (sp == null)
                                 {
-                                    fieldInfo = FindFieldInHierarchy(comp.GetType(), fieldName);
+                                    fieldInfo = SerializedPropertyWriter.FindFieldInHierarchy(
+                                        comp.GetType(),
+                                        fieldName
+                                    );
                                     if (fieldInfo == null)
                                         sp = FindUnityNamedProperty(so, fieldName);
                                 }
@@ -246,7 +249,7 @@ namespace Patina.Editor.Commands
                                         SelfAssetPath = capturedPath,
                                         AllowSceneObjects = false,
                                     };
-                                    SetSerializedPropertyValue(
+                                    SerializedPropertyWriter.SetValue(
                                         sp,
                                         value,
                                         expectedType,
@@ -324,23 +327,6 @@ namespace Patina.Editor.Commands
             return string.Join(", ", names);
         }
 
-        private static FieldInfo FindFieldInHierarchy(Type type, string fieldName)
-        {
-            for (Type current = type; current != null; current = current.BaseType)
-            {
-                FieldInfo field = current.GetField(
-                    fieldName,
-                    BindingFlags.Public
-                        | BindingFlags.NonPublic
-                        | BindingFlags.Instance
-                        | BindingFlags.DeclaredOnly
-                );
-                if (field != null)
-                    return field;
-            }
-            return null;
-        }
-
         private static Type ResolveFieldType(
             Type componentType,
             string propertyPath,
@@ -360,14 +346,17 @@ namespace Patina.Editor.Commands
                     && segments[i + 1].StartsWith("data[")
                 )
                 {
-                    currentType = GetElementType(currentType);
+                    currentType = SerializedPropertyWriter.GetElementType(currentType);
                     if (currentType == null)
                         break;
                     i++;
                     continue;
                 }
 
-                FieldInfo field = FindFieldInHierarchy(currentType, segment);
+                FieldInfo field = SerializedPropertyWriter.FindFieldInHierarchy(
+                    currentType,
+                    segment
+                );
                 if (field == null)
                 {
                     currentType = null;
@@ -379,30 +368,7 @@ namespace Patina.Editor.Commands
             if (currentType != null)
                 return currentType;
 
-            return ResolvePPtrType(sp) ?? typeof(UnityEngine.Object);
-        }
-
-        private static Type ResolvePPtrType(SerializedProperty sp)
-        {
-            string spType = sp.type;
-            if (spType != null && spType.StartsWith("PPtr<$") && spType.EndsWith(">"))
-                return AddComponentHandler.FindType(spType.Substring(6, spType.Length - 7));
-            return null;
-        }
-
-        private static Type GetElementType(Type collectionType)
-        {
-            if (collectionType == null)
-                return null;
-            if (collectionType.IsArray)
-                return collectionType.GetElementType();
-            if (collectionType.IsGenericType)
-            {
-                Type[] args = collectionType.GetGenericArguments();
-                if (args.Length == 1)
-                    return args[0];
-            }
-            return null;
+            return SerializedPropertyWriter.ResolvePPtrType(sp) ?? typeof(UnityEngine.Object);
         }
 
         private static object ConvertValue(JToken token, Type targetType, string fieldName)
@@ -496,235 +462,6 @@ namespace Patina.Editor.Commands
             throw new ArgumentException(
                 $"Field '{fieldName}' has unsupported type '{targetType.Name}'"
             );
-        }
-
-        private static void SetSerializedPropertyValue(
-            SerializedProperty sp,
-            JToken token,
-            Type expectedType,
-            ObjectReferenceContext context,
-            string fieldName
-        )
-        {
-            switch (sp.propertyType)
-            {
-                case SerializedPropertyType.Integer:
-                    ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
-                    sp.intValue = token.Value<int>();
-                    break;
-                case SerializedPropertyType.Boolean:
-                    ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
-                    sp.boolValue = token.Value<bool>();
-                    break;
-                case SerializedPropertyType.Float:
-                    ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
-                    sp.floatValue = token.Value<float>();
-                    break;
-                case SerializedPropertyType.String:
-                    ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
-                    sp.stringValue = token.Value<string>();
-                    break;
-                case SerializedPropertyType.Color:
-                    sp.colorValue = ParseColor(token);
-                    break;
-                case SerializedPropertyType.Vector2:
-                    sp.vector2Value = ParseVector2(token);
-                    break;
-                case SerializedPropertyType.Vector3:
-                    sp.vector3Value = ParseVector3(token);
-                    break;
-                case SerializedPropertyType.Vector4:
-                    sp.vector4Value = ParseVector4(token);
-                    break;
-                case SerializedPropertyType.Quaternion:
-                    sp.quaternionValue = ParseQuaternion(token);
-                    break;
-                case SerializedPropertyType.Enum:
-                    ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
-                    if (token.Type == JTokenType.Integer)
-                    {
-                        int enumInt = token.Value<int>();
-                        Type enumType =
-                            expectedType == null
-                                ? null
-                                : Nullable.GetUnderlyingType(expectedType) ?? expectedType;
-                        if (enumType != null && enumType.IsEnum)
-                            EnumValueValidator.ValidateInteger(
-                                enumType,
-                                enumInt,
-                                "Field",
-                                fieldName
-                            );
-                        else
-                            EnumValueValidator.ValidateNativeInteger(sp, enumInt, fieldName);
-                        sp.intValue = enumInt;
-                    }
-                    else
-                    {
-                        string enumStr = token.Value<string>();
-                        string[] names = sp.enumNames;
-                        int index = Array.IndexOf(names, enumStr);
-                        if (index >= 0)
-                            sp.enumValueIndex = index;
-                        else if (long.TryParse(enumStr, out _))
-                            throw new ArgumentException(
-                                $"Field '{fieldName}': '{enumStr}' is a string, pass the underlying value as a JSON number"
-                            );
-                        else
-                            throw new ArgumentException(
-                                $"Enum value '{enumStr}' not found in property enum names"
-                            );
-                    }
-                    break;
-                case SerializedPropertyType.ObjectReference:
-                    if (
-                        !ObjectReferenceResolver.TryResolve(
-                            token,
-                            expectedType,
-                            context,
-                            out UnityEngine.Object resolvedValue,
-                            out string resolveError
-                        )
-                    )
-                        throw new ArgumentException($"Field '{fieldName}': {resolveError}");
-
-                    sp.objectReferenceValue = resolvedValue;
-
-                    if (resolvedValue != null && sp.objectReferenceValue == null)
-                        throw new ArgumentException(
-                            $"Unity rejected the assignment of {resolvedValue.GetType().FullName} to field '{fieldName}', type mismatch"
-                        );
-                    break;
-                case SerializedPropertyType.ArraySize:
-                    ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
-                    if (token.Type != JTokenType.Integer || token.Value<int>() < 0)
-                        throw new ArgumentException(
-                            $"Field '{fieldName}' must be a non-negative integer"
-                        );
-                    sp.intValue = token.Value<int>();
-                    break;
-                case SerializedPropertyType.Generic when sp.isArray:
-                    SetSerializedArray(sp, token, expectedType, context, fieldName);
-                    break;
-                default:
-                    throw new NotSupportedException(
-                        $"SerializedPropertyType {sp.propertyType} is not supported"
-                    );
-            }
-        }
-
-        private static void SetSerializedArray(
-            SerializedProperty sp,
-            JToken token,
-            Type expectedType,
-            ObjectReferenceContext context,
-            string fieldName
-        )
-        {
-            if (token is JValue jv && jv.Type == JTokenType.String)
-            {
-                string s = jv.Value<string>();
-                if (s != null && s.TrimStart().StartsWith("["))
-                {
-                    try
-                    {
-                        token = JArray.Parse(s);
-                    }
-                    catch { }
-                }
-            }
-            if (!(token is JArray items))
-                throw new ArgumentException($"Field '{fieldName}' requires a JSON array value");
-
-            Type declaredElementType = GetElementType(expectedType);
-            bool deriveElementType =
-                declaredElementType == null || declaredElementType == typeof(UnityEngine.Object);
-            sp.arraySize = items.Count;
-            if (items.Count > 0)
-            {
-                SerializedProperty first = sp.GetArrayElementAtIndex(0);
-                if (first.propertyType == SerializedPropertyType.Generic && !first.isArray)
-                    throw new NotSupportedException(
-                        $"Field '{fieldName}' holds structs or classes; set their members with paths like '{fieldName}.Array.data[0].member'"
-                    );
-            }
-            for (int i = 0; i < items.Count; i++)
-            {
-                SerializedProperty element = sp.GetArrayElementAtIndex(i);
-                Type elementType = deriveElementType
-                    ? ResolvePPtrType(element) ?? typeof(UnityEngine.Object)
-                    : declaredElementType;
-                SetSerializedPropertyValue(
-                    element,
-                    items[i],
-                    elementType,
-                    context,
-                    $"{fieldName}[{i}]"
-                );
-            }
-        }
-
-        private static Color ParseColor(JToken token)
-        {
-            if (token is JArray arr)
-            {
-                float r = arr.Count > 0 ? arr[0].Value<float>() : 0f;
-                float g = arr.Count > 1 ? arr[1].Value<float>() : 0f;
-                float b = arr.Count > 2 ? arr[2].Value<float>() : 0f;
-                float a = arr.Count > 3 ? arr[3].Value<float>() : 1f;
-                return new Color(r, g, b, a);
-            }
-            throw new ArgumentException("Color must be a JSON array [r, g, b, a]");
-        }
-
-        private static Vector2 ParseVector2(JToken token)
-        {
-            if (token is JArray arr && arr.Count >= 2)
-            {
-                return new Vector2(arr[0].Value<float>(), arr[1].Value<float>());
-            }
-            throw new ArgumentException("Vector2 must be a JSON array [x, y]");
-        }
-
-        private static Vector3 ParseVector3(JToken token)
-        {
-            if (token is JArray arr && arr.Count >= 3)
-            {
-                return new Vector3(
-                    arr[0].Value<float>(),
-                    arr[1].Value<float>(),
-                    arr[2].Value<float>()
-                );
-            }
-            throw new ArgumentException("Vector3 must be a JSON array [x, y, z]");
-        }
-
-        private static Vector4 ParseVector4(JToken token)
-        {
-            if (token is JArray arr && arr.Count >= 4)
-            {
-                return new Vector4(
-                    arr[0].Value<float>(),
-                    arr[1].Value<float>(),
-                    arr[2].Value<float>(),
-                    arr[3].Value<float>()
-                );
-            }
-            throw new ArgumentException("Vector4 must be a JSON array [x, y, z, w]");
-        }
-
-        private static Quaternion ParseQuaternion(JToken token)
-        {
-            if (token is JArray arr && arr.Count >= 4)
-            {
-                return new Quaternion(
-                    arr[0].Value<float>(),
-                    arr[1].Value<float>(),
-                    arr[2].Value<float>(),
-                    arr[3].Value<float>()
-                );
-            }
-            throw new ArgumentException("Quaternion must be a JSON array [x, y, z, w]");
         }
     }
 }
