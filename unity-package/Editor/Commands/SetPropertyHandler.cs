@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
@@ -61,7 +63,34 @@ namespace Patina.Editor.Commands
                     AllowSceneObjects = true,
                 };
 
-                assign(comp, ConvertValue(capturedValue, memberType, refContext, capturedPropName));
+                if (
+                    SerializedMemberResolver.TryResolveField(
+                        comp.GetType(),
+                        capturedPropName,
+                        out FieldInfo field
+                    ) && UsesSerializedWriter(field.FieldType)
+                )
+                {
+                    var so = new SerializedObject(comp);
+                    SerializedProperty sp = so.FindProperty(field.Name);
+                    if (sp == null)
+                        throw new InvalidOperationException(
+                            $"Field '{capturedPropName}' on '{capturedCompType}' is not serialized by Unity, so nested data cannot be written to it"
+                        );
+                    SerializedPropertyWriter.SetValue(
+                        sp,
+                        capturedValue,
+                        field.FieldType,
+                        refContext,
+                        capturedPropName
+                    );
+                    so.ApplyModifiedProperties();
+                }
+                else
+                    assign(
+                        comp,
+                        ConvertValue(capturedValue, memberType, refContext, capturedPropName)
+                    );
 
                 EditorUtility.SetDirty(comp);
 
@@ -75,6 +104,33 @@ namespace Patina.Editor.Commands
             });
 
             return result;
+        }
+
+        private static bool UsesSerializedWriter(Type type)
+        {
+            if (type.IsArray)
+                return true;
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+                return true;
+            if (type == typeof(Vector2Int) || type == typeof(Vector3Int))
+                return true;
+            if (
+                type.IsPrimitive
+                || type.IsEnum
+                || type == typeof(string)
+                || type == typeof(decimal)
+                || type == typeof(Vector2)
+                || type == typeof(Vector3)
+                || type == typeof(Vector4)
+                || type == typeof(Color)
+                || type == typeof(Quaternion)
+                || typeof(UnityEngine.Object).IsAssignableFrom(type)
+            )
+                return false;
+            string ns = type.Namespace;
+            if (ns == "System" || (ns != null && ns.StartsWith("System.")))
+                return false;
+            return (type.IsClass || type.IsValueType) && type.IsSerializable;
         }
 
         private static object ConvertValue(

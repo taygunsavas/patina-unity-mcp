@@ -167,7 +167,7 @@ static COMMANDS: [CommandSpec; 87] = [
         "set_property",
         "component",
         SetPropertyArgs,
-        "Set a public field, public writable property or [SerializeField] field (including inherited) on a component."
+        "Set a public field, public writable property or [SerializeField] field (including inherited) on a component. Also writes nested [Serializable] classes, lists and Vector2Int/Vector3Int."
     ),
     command!(
         "remove_component",
@@ -559,7 +559,7 @@ static COMMANDS: [CommandSpec; 87] = [
         "get_scriptable_object",
         "scriptable_object",
         GetScriptableObjectArgs,
-        "Read serialized fields from a ScriptableObject asset."
+        "Read serialized fields from a ScriptableObject asset. Vectors, quaternions and colors are arrays at every depth; enums are the member name, or the integer when the value is not exactly one defined member (for example [Flags] combinations); fields Unity does not serialize are left out."
     ),
     command!(
         "set_scriptable_object_field",

@@ -109,7 +109,7 @@ The 87 commands below are available through `patina_capabilities` and `patina_ca
 |------|-------------|
 | `add_component` | Add a component by short name (`Rigidbody`) or fully qualified name |
 | `remove_component` | Remove a component by type name |
-| `set_property` | Set a public field, a public writable property or a `[SerializeField]` field (including inherited ones) on a component by name |
+| `set_property` | Set a public field, a public writable property or a `[SerializeField]` field (including inherited ones) on a component by name; also writes nested `[Serializable]` classes, lists and `Vector2Int`/`Vector3Int` |
 | `get_game_object_components` | Return a lightweight component list for a GameObject |
 
 ### Batch Operations
@@ -150,6 +150,8 @@ After saving and reimporting, `edit_prefab_asset` runs `OnValidate` by reflectio
   ]
 }
 ```
+
+`set_field` also writes plain data. A nested `[Serializable]` class or struct takes a JSON object: the given keys are written, the others keep their value, and an unknown key fails with the available member names. Lists and arrays of structs or classes take a JSON array of objects and are resized to its length; new elements start from the element type's constructor defaults (field initializers), existing elements are merged. `Vector2Int` and `Vector3Int` take integer arrays (`[x, y]`) or objects (`{"x": 1, "y": 2}`). `[SerializeReference]` fields are not supported. A null object reference inside nested data clears that reference. Plain data round-trips with `get_scriptable_object` output: int, float, bool, string, enums, `Vector2`/`Vector3`/`Vector4`, `Vector2Int`/`Vector3Int`, `Color`, `Quaternion`, nested `[Serializable]` classes and structs, and lists or arrays of these (`double` is written as `float`). `LayerMask`, `char`, `Rect`, `Bounds`, other Unity value types and object references are read by `get_scriptable_object` but not accepted back.
 
 **Example: Set a component reference within a prefab.**
 
@@ -209,7 +211,7 @@ To point a serialized field at another component inside the same prefab, pass an
 
 | Tool | What it does |
 |------|-------------|
-| `get_scriptable_object` | Read serialized fields from a ScriptableObject asset |
+| `get_scriptable_object` | Read serialized fields from a ScriptableObject asset; vectors, quaternions and colors are arrays at every depth, enums are the member name or the integer when the value is not exactly one defined member (for example `[Flags]` combinations), and fields Unity does not serialize are left out |
 | `set_scriptable_object_field` | Set one serialized ScriptableObject field |
 
 ### Validation & Health

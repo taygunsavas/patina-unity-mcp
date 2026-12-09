@@ -80,8 +80,8 @@ pub struct EditPrefabAssetAction {
     /// "layer", "tag", "isStatic", "name" and "activeSelf" (case-insensitive). The prefab root name follows the asset file name,
     /// so "name" on the root is rejected. For components, C# names such as "localPosition" also resolve to the
     /// serialized property (m_LocalPosition), and an unknown name lists the available serialized properties.
-    /// "<array>.Array.size" sets an array length with a non-negative integer. Arrays of structs or classes cannot be
-    /// set whole: set their members with paths such as "items.Array.data[0].member" on existing indices.
+    /// "<array>.Array.size" sets an array length with a non-negative integer. Members can also be reached with paths
+    /// such as "items.Array.data[0].member" on existing indices.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field_name: Option<String>,
     /// Field value (required for set_field). GameObject target: layer → 0-31 or layer name such as "Water",
@@ -92,6 +92,10 @@ pub struct EditPrefabAssetAction {
     /// or {"transform_path": "Child", "component_type": "Namespace.Type"}, {"asset_path": "Assets/..."}, {"guid": "..."}, or {"instance_id": 123}.
     /// Array and list fields accept a JSON array whose elements follow the same rules, e.g. ["A", "B/C"] for a Transform[] field;
     /// [] empties it and a null element clears that slot.
+    /// Nested [Serializable] classes and structs take a JSON object: the given keys are written, the others keep their value, and an unknown key fails with the available member names.
+    /// Lists and arrays of structs or classes take a JSON array of objects and are resized to its length; new elements start from the element type's constructor defaults (field initializers).
+    /// Vector2Int and Vector3Int take integer arrays [x,y] / [x,y,z] or objects {"x":1,"y":2}. [SerializeReference] fields are not supported.
+    /// Plain data round-trips with get_scriptable_object output: int/float/bool/string, enums, Vector2/3/4, Vector2Int/3Int, Color, Quaternion, nested [Serializable] classes and structs, and lists or arrays of these (double is written as float). LayerMask, char, Rect, Bounds, other Unity value types and object references are read by get_scriptable_object but not accepted back. A null object reference inside nested data clears that reference.
     /// Enum fields take a member name such as "Center" or the member's underlying integer value, not its declaration index; a value that is not a defined member fails, and [Flags] enums accept combinations of defined bits. A numeric string is rejected; pass the number as JSON.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<serde_json::Value>,
