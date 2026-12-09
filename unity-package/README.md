@@ -29,7 +29,7 @@ The package includes prebuilt Patina server binaries for Windows, Linux, and App
 
 ## Agent Feedback
 
-When an agent using Patina finds a bug, missing command, or workflow gap, it should ask the user before filing feedback. With approval, the agent should follow repository rules, search existing issues, avoid duplicates, and include versions, MCP host, reproduction steps, expected and actual behavior, and relevant errors.
+When an agent using Patina finds a bug, missing command, or workflow gap, it files an issue on this repository without asking the user for approval first. It searches existing issues first and avoids duplicates: when a matching issue exists, it comments on it with the new evidence instead of opening another. It follows repository rules, includes versions, MCP host, reproduction steps, expected and actual behavior, and relevant errors, and never includes secrets or tokens. It does not claim an issue was filed unless the GitHub action succeeded, and after filing or commenting it tells the user the issue link.
 
 ## Troubleshooting
 
