@@ -127,6 +127,9 @@ namespace Patina.Editor.Commands
                 || typeof(UnityEngine.Object).IsAssignableFrom(type)
             )
                 return false;
+            string ns = type.Namespace;
+            if (ns == "System" || (ns != null && ns.StartsWith("System.")))
+                return false;
             return (type.IsClass || type.IsValueType) && type.IsSerializable;
         }
 
