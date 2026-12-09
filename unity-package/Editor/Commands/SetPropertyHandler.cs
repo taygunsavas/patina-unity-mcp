@@ -168,7 +168,16 @@ namespace Patina.Editor.Commands
             if (targetType.IsEnum)
             {
                 ObjectReferenceResolver.EnsureScalar(token, $"Property '{propertyName}'");
-                return Enum.Parse(targetType, token.Value<string>(), ignoreCase: true);
+                string enumText = token.Value<string>();
+                object enumValue = Enum.Parse(targetType, enumText, ignoreCase: true);
+                EnumValueValidator.EnsureDefined(
+                    targetType,
+                    enumValue,
+                    "Property",
+                    propertyName,
+                    enumText
+                );
+                return enumValue;
             }
 
             ObjectReferenceResolver.EnsureScalar(token, $"Property '{propertyName}'");

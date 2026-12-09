@@ -478,7 +478,16 @@ namespace Patina.Editor.Commands
                 ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
                 string strVal = token.Value<string>();
                 if (Enum.TryParse(targetType, strVal, ignoreCase: true, out var enumVal))
+                {
+                    EnumValueValidator.EnsureDefined(
+                        targetType,
+                        enumVal,
+                        "Field",
+                        fieldName,
+                        strVal
+                    );
                     return enumVal;
+                }
                 throw new ArgumentException(
                     $"'{strVal}' is not a valid value for enum type '{targetType.Name}'"
                 );
@@ -533,7 +542,23 @@ namespace Patina.Editor.Commands
                 case SerializedPropertyType.Enum:
                     ObjectReferenceResolver.EnsureScalar(token, $"field '{fieldName}'");
                     if (token.Type == JTokenType.Integer)
-                        sp.enumValueIndex = token.Value<int>();
+                    {
+                        int enumInt = token.Value<int>();
+                        Type enumType =
+                            expectedType == null
+                                ? null
+                                : Nullable.GetUnderlyingType(expectedType) ?? expectedType;
+                        if (enumType != null && enumType.IsEnum)
+                            EnumValueValidator.ValidateInteger(
+                                enumType,
+                                enumInt,
+                                "Field",
+                                fieldName
+                            );
+                        else
+                            EnumValueValidator.ValidateNativeInteger(sp, enumInt, fieldName);
+                        sp.intValue = enumInt;
+                    }
                     else
                     {
                         string enumStr = token.Value<string>();
@@ -541,6 +566,10 @@ namespace Patina.Editor.Commands
                         int index = Array.IndexOf(names, enumStr);
                         if (index >= 0)
                             sp.enumValueIndex = index;
+                        else if (long.TryParse(enumStr, out _))
+                            throw new ArgumentException(
+                                $"Field '{fieldName}': '{enumStr}' is a string, pass the underlying value as a JSON number"
+                            );
                         else
                             throw new ArgumentException(
                                 $"Enum value '{enumStr}' not found in property enum names"

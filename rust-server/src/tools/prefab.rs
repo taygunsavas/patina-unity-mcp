@@ -92,6 +92,7 @@ pub struct EditPrefabAssetAction {
     /// or {"transform_path": "Child", "component_type": "Namespace.Type"}, {"asset_path": "Assets/..."}, {"guid": "..."}, or {"instance_id": 123}.
     /// Array and list fields accept a JSON array whose elements follow the same rules, e.g. ["A", "B/C"] for a Transform[] field;
     /// [] empties it and a null element clears that slot.
+    /// Enum fields take a member name such as "Center" or the member's underlying integer value, not its declaration index; a value that is not a defined member fails, and [Flags] enums accept combinations of defined bits. A numeric string is rejected; pass the number as JSON.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<serde_json::Value>,
     /// Child GameObject name (required for add_child).
