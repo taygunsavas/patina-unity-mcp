@@ -135,7 +135,7 @@ The 87 commands below are available through `patina_capabilities` and `patina_ca
 | `open_prefab_stage` | Open a prefab asset in Unity's prefab stage for editing; exit using `close_prefab_stage` |
 | `close_prefab_stage` | Close the active prefab stage; `save_changes` parameter resolves dirty stages without Unity's blocking save prompt, giving save or discard decision |
 
-After saving and reimporting, `edit_prefab_asset` runs `OnValidate` by reflection on the saved asset for every component of each type touched by `add_component` or `set_field` on the touched GameObject, then saves again, so state computed there (such as Netcode `NetworkObject` hashes) is persisted. If an `OnValidate` throws, the command still succeeds and the result gains a `warnings` string array listing components whose OnValidate was skipped or threw, including when the saved prefab cannot be loaded or a tracked path or component cannot be resolved.
+After saving and reimporting, `edit_prefab_asset` runs `OnValidate` by reflection on the saved asset for every component of each type touched by `add_component` or `set_field` on the touched GameObject, then saves again, so state computed there (such as Netcode `NetworkObject` hashes) is persisted. If an `OnValidate` throws, the command still succeeds and the result gains a `warnings` string array listing components whose OnValidate was skipped or threw, including when the saved prefab cannot be loaded or a tracked path or component cannot be resolved. A failing action fails the whole call and nothing is saved: `add_component` fails when Unity rejects the add (for example a conflicting component), and `remove_component` fails when the component is missing or cannot be removed.
 
 **Example: Set GameObject-level values.**
 
